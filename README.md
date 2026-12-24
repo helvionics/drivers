@@ -8,3 +8,4 @@ Out-of-tree TinyGo Pixel-compatible drivers built on `go.helvionics.tech/soc/hal
 - `fbdisplay`: Shared generic framebuffer display renderer (`DeviceOf[T]`) backed by `hal.DSIStreamer` and caller-/board-owned framebuffers (1-buffer direct mode or 2-buffer VSYNC swap mode).
 - `st7701s`: ST7701S RGB/DSI panel driver embedding `fbdisplay.DeviceOf[T]` with MCU-agnostic 3-wire 9-bit SPI initialization over `hal.OutputPin`.
 - `tca6416`: Texas Instruments TCA6416A 16-bit I2C/SMBus I/O expander driver over `hal.I2C`.
+- `tpic2810`: Texas Instruments TPIC2810 8-bit I2C open-drain LED driver over `hal.I2C`.

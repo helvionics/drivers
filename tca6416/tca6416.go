@@ -24,10 +24,85 @@ const (
 
 var ErrInvalidPin = errors.New("tca6416: pin index out of range (0..15)")
 
+// PinMode configures a TCA6416A expander pin direction.
+type PinMode uint8
+
+const (
+	PinInput PinMode = iota
+	PinOutput
+)
+
+// PinConfig holds direction configuration for a TCA6416A expander pin.
+type PinConfig struct {
+	Mode PinMode
+}
+
 // Device represents a TCA6416A 16-bit I2C I/O expander.
 type Device struct {
 	Address uint16
 	bus     hal.I2C
+}
+
+// Pin is a GPIO-like handle to a single pin (0..15) on a TCA6416A expander.
+// It implements hal.InputPin and exposes Configure/High/Low/Set/Toggle/Get
+// matching standard TinyGo GPIO pins.
+type Pin struct {
+	dev *Device
+	pin uint8
+}
+
+var _ hal.InputPin = Pin{}
+
+// Pin returns a GPIO-like handle for expander pin n (0..15).
+func (d *Device) Pin(n uint8) Pin {
+	return Pin{dev: d, pin: n}
+}
+
+// Configure sets the pin direction (PinInput or PinOutput).
+func (p Pin) Configure(cfg PinConfig) {
+	if p.dev == nil {
+		return
+	}
+	_ = p.dev.ConfigurePin(p.pin, cfg.Mode == PinOutput)
+}
+
+// Set drives the output pin high or low.
+func (p Pin) Set(high bool) {
+	if p.dev == nil {
+		return
+	}
+	_ = p.dev.Set(p.pin, high)
+}
+
+// High drives the output pin high.
+func (p Pin) High() { p.Set(true) }
+
+// Low drives the output pin low.
+func (p Pin) Low() { p.Set(false) }
+
+// Toggle inverts the current output latch state of the pin.
+func (p Pin) Toggle() {
+	if p.dev == nil || p.pin >= maxPins {
+		return
+	}
+	r := regOutput0 + (p.pin / 8)
+	val, err := p.dev.readReg(r)
+	if err != nil {
+		return
+	}
+	_ = p.dev.writeReg(r, val^(1<<(p.pin%8)))
+}
+
+// Get reads the live logic level of the pin (implements hal.InputPin).
+func (p Pin) Get() bool {
+	if p.dev == nil {
+		return false
+	}
+	v, err := p.dev.Get(p.pin)
+	if err != nil {
+		return false
+	}
+	return v
 }
 
 // New returns a TCA6416A Device on bus at the given 7-bit address

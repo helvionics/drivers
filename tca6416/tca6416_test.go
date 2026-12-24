@@ -49,3 +49,44 @@ func TestConfigureSetGet(t *testing.T) {
 		t.Fatalf("ReadOutputs() = 0x%04x (err=%v), want 0x0400", out, err)
 	}
 }
+
+func TestPinSubdevice(t *testing.T) {
+	mock := &mockTCA6416{addr: DefaultAddress}
+	mock.regs[regConfig0] = 0xFF
+	mock.regs[regConfig0+1] = 0xFF
+	mock.regs[regInput0] = 1 << 3 // Simulate pin 3 input high
+
+	dev := New(mock, DefaultAddress)
+
+	led := dev.Pin(2)
+	led.Configure(PinConfig{Mode: PinOutput})
+	if mock.regs[regConfig0]&(1<<2) != 0 {
+		t.Fatalf("expected pin 2 configured as output, config0=0x%02x", mock.regs[regConfig0])
+	}
+
+	led.High()
+	if mock.regs[regOutput0]&(1<<2) == 0 {
+		t.Fatalf("expected pin 2 high, output0=0x%02x", mock.regs[regOutput0])
+	}
+
+	led.Toggle()
+	if mock.regs[regOutput0]&(1<<2) != 0 {
+		t.Fatalf("expected pin 2 low after Toggle, output0=0x%02x", mock.regs[regOutput0])
+	}
+
+	led.Set(true)
+	if mock.regs[regOutput0]&(1<<2) == 0 {
+		t.Fatalf("expected pin 2 high after Set(true), output0=0x%02x", mock.regs[regOutput0])
+	}
+
+	led.Low()
+	if mock.regs[regOutput0]&(1<<2) != 0 {
+		t.Fatalf("expected pin 2 low after Low(), output0=0x%02x", mock.regs[regOutput0])
+	}
+
+	btn := dev.Pin(3)
+	btn.Configure(PinConfig{Mode: PinInput})
+	if !btn.Get() {
+		t.Fatal("expected pin 3 Get() == true")
+	}
+}
