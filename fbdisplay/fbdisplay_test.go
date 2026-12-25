@@ -212,3 +212,24 @@ func TestRGB888AndFillRectangle(t *testing.T) {
 		t.Fatalf("expected ErrBufferSizeMismatch, got %v", err)
 	}
 }
+
+func TestCopyWords(t *testing.T) {
+	src := make([]byte, 64)
+	for i := range src {
+		src[i] = byte(i + 1)
+	}
+	for srcOff := range 4 {
+		for dstOff := range 4 {
+			for n := range 40 {
+				dst := make([]byte, 64)
+				copyWords(dst[dstOff:dstOff+n], src[srcOff:srcOff+n])
+
+				want := make([]byte, 64)
+				copy(want[dstOff:], src[srcOff:srcOff+n])
+				if string(dst) != string(want) {
+					t.Fatalf("src offset %d, dst offset %d, length %d: got %v, want %v", srcOff, dstOff, n, dst, want)
+				}
+			}
+		}
+	}
+}

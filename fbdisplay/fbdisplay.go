@@ -143,7 +143,7 @@ func (d *DeviceOf[T]) Display() error {
 	if len(d.fbs) == 2 {
 		nextIdx := d.backIdx ^ 1
 		if d.copyOnSwap {
-			copy(d.fbs[nextIdx], presented)
+			copyWords(d.fbs[nextIdx], presented)
 		}
 		d.backIdx = nextIdx
 	}
@@ -229,7 +229,7 @@ func (d *DeviceOf[T]) DrawBitmap(x, y int16, bitmap pixel.Image[T]) error {
 		dstOff := int(y)*dstStride + int(x)*bpp
 		srcOff := 0
 		for range bh {
-			copy(dst[dstOff:dstOff+srcStride], src[srcOff:srcOff+srcStride])
+			copyWords(dst[dstOff:dstOff+srcStride], src[srcOff:srcOff+srcStride])
 			dstOff += dstStride
 			srcOff += srcStride
 		}
@@ -286,8 +286,37 @@ func (d *DeviceOf[T]) fillRectRaw(x, y, width, height int16, c T) {
 	firstRow := dst[firstOff : firstOff+rowBytes]
 	for row := 1; row < int(height); row++ {
 		off := firstOff + row*stride
-		copy(dst[off:off+rowBytes], firstRow)
+		copyWords(dst[off:off+rowBytes], firstRow)
 	}
+}
+
+// copyWords copies src to dst, which must have the same length and not overlap.
+// It moves 32 bits at a time where the alignment allows, because the memmove
+// behind copy is built for size and moves single bytes.
+func copyWords(dst, src []byte) {
+	const wordSize = 4
+	n := len(src)
+	if n < 2*wordSize || len(dst) != n {
+		copy(dst, src)
+		return
+	}
+	dstAddr := uintptr(unsafe.Pointer(&dst[0]))
+	srcAddr := uintptr(unsafe.Pointer(&src[0]))
+	if (dstAddr^srcAddr)%wordSize != 0 {
+		copy(dst, src)
+		return
+	}
+
+	head := int(-dstAddr % wordSize)
+	copy(dst[:head], src[:head])
+	words := (n - head) / wordSize
+	dstWords := unsafe.Slice((*uint32)(unsafe.Pointer(&dst[head])), words)
+	srcWords := unsafe.Slice((*uint32)(unsafe.Pointer(&src[head])), words)
+	for i, w := range srcWords {
+		dstWords[i] = w
+	}
+	tail := head + words*wordSize
+	copy(dst[tail:], src[tail:])
 }
 
 func (d *DeviceOf[T]) writeNative(px, py int16, c T) {
