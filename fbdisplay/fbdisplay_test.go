@@ -1,6 +1,7 @@
 package fbdisplay
 
 import (
+	"bytes"
 	"image/color"
 	"testing"
 
@@ -88,6 +89,53 @@ func TestSingleBufferRGB565BE(t *testing.T) {
 	}
 	if len(s.swaps) != 1 || &s.swaps[0][0] != &fb[0] {
 		t.Fatalf("expected single-buffer Display to flush fb[0]")
+	}
+}
+
+type littleEndianStreamer struct{ mockStreamer }
+
+func (*littleEndianStreamer) LittleEndianPixels() bool { return true }
+
+func TestLittleEndianStreamer(t *testing.T) {
+	red := color.RGBA{R: 255, A: 255}
+
+	fb565 := make([]byte, 4*3*2)
+	d := New(&littleEndianStreamer{})
+	if err := d.Configure(Config{Width: 4, Height: 3, Framebuffers: [][]byte{fb565}}); err != nil {
+		t.Fatalf("Configure RGB565: %v", err)
+	}
+	d.SetPixel(1, 2, red)
+	if got := fb565[18:20]; !bytes.Equal(got, []byte{0x00, 0xF8}) {
+		t.Errorf("RGB565 SetPixel red = %#x, want 0x00f8", got)
+	}
+	img := pixel.NewImage[pixel.RGB565BE](3, 1)
+	img.Set(0, 0, pixel.NewColor[pixel.RGB565BE](0, 0, 255))
+	img.Set(1, 0, pixel.NewColor[pixel.RGB565BE](255, 0, 0))
+	img.Set(2, 0, pixel.NewColor[pixel.RGB565BE](0, 255, 0))
+	if err := d.DrawBitmap(0, 0, img); err != nil {
+		t.Fatalf("DrawBitmap RGB565: %v", err)
+	}
+	if got := fb565[:6]; !bytes.Equal(got, []byte{0x1F, 0x00, 0x00, 0xF8, 0xE0, 0x07}) {
+		t.Errorf("RGB565 DrawBitmap = %#x, want 0x1f0000f8e007", got)
+	}
+
+	fb888 := make([]byte, 4*3*3)
+	d888 := NewOf[pixel.RGB888](&littleEndianStreamer{})
+	if err := d888.Configure(Config{Width: 4, Height: 3, Framebuffers: [][]byte{fb888}}); err != nil {
+		t.Fatalf("Configure RGB888: %v", err)
+	}
+	d888.SetPixel(0, 1, color.RGBA{R: 1, G: 2, B: 3, A: 255})
+	if got := fb888[12:15]; !bytes.Equal(got, []byte{3, 2, 1}) {
+		t.Errorf("RGB888 SetPixel = %v, want [3 2 1]", got)
+	}
+	img888 := pixel.NewImage[pixel.RGB888](2, 1)
+	img888.Set(0, 0, pixel.NewColor[pixel.RGB888](1, 2, 3))
+	img888.Set(1, 0, pixel.NewColor[pixel.RGB888](4, 5, 6))
+	if err := d888.DrawBitmap(0, 0, img888); err != nil {
+		t.Fatalf("DrawBitmap RGB888: %v", err)
+	}
+	if got := fb888[:6]; !bytes.Equal(got, []byte{3, 2, 1, 6, 5, 4}) {
+		t.Errorf("RGB888 DrawBitmap = %v, want [3 2 1 6 5 4]", got)
 	}
 }
 

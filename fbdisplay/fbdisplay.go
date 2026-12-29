@@ -48,6 +48,7 @@ type DeviceOf[T Color] struct {
 	fbs        [][]byte
 	backIdx    int
 	copyOnSwap bool
+	reversed   bool // The streamer reads the lowest byte of a pixel first.
 	started    bool
 }
 
@@ -95,6 +96,8 @@ func (d *DeviceOf[T]) Configure(cfg Config) error {
 		d.backIdx = 1
 	}
 	d.copyOnSwap = cfg.CopyOnSwap
+	le, ok := d.streamer.(hal.LittleEndianStreamer)
+	d.reversed = ok && le.LittleEndianPixels()
 
 	if d.streamer != nil {
 		if err := d.streamer.SetFramebuffer(d.fbs[0]); err != nil {
@@ -229,7 +232,11 @@ func (d *DeviceOf[T]) DrawBitmap(x, y int16, bitmap pixel.Image[T]) error {
 		dstOff := int(y)*dstStride + int(x)*bpp
 		srcOff := 0
 		for range bh {
-			copyWords(dst[dstOff:dstOff+srcStride], src[srcOff:srcOff+srcStride])
+			if d.reversed {
+				copyReversed(dst[dstOff:dstOff+srcStride], src[srcOff:srcOff+srcStride], bpp)
+			} else {
+				copyWords(dst[dstOff:dstOff+srcStride], src[srcOff:srcOff+srcStride])
+			}
 			dstOff += dstStride
 			srcOff += srcStride
 		}
@@ -280,7 +287,7 @@ func (d *DeviceOf[T]) fillRectRaw(x, y, width, height int16, c T) {
 
 	// Fill the first row directly, then copy it to subsequent rows.
 	for col := range int(width) {
-		writeColorAt(dst, firstOff+col*bpp, c)
+		writeColorAt(dst, firstOff+col*bpp, c, d.reversed)
 	}
 	rowBytes := int(width) * bpp
 	firstRow := dst[firstOff : firstOff+rowBytes]
@@ -322,7 +329,7 @@ func copyWords(dst, src []byte) {
 func (d *DeviceOf[T]) writeNative(px, py int16, c T) {
 	bpp := bytesPerPixel[T]()
 	off := (int(py)*int(d.width) + int(px)) * bpp
-	writeColorAt(d.fbs[d.backIdx], off, c)
+	writeColorAt(d.fbs[d.backIdx], off, c, d.reversed)
 }
 
 func (d *DeviceOf[T]) mapCoord(x, y int16) (px, py int16) {
@@ -360,12 +367,40 @@ func bytesPerPixel[T Color]() int {
 	return int(unsafe.Sizeof(zero))
 }
 
-func writeColorAt[T Color](dst []byte, off int, c T) {
+// copyReversed copies pixels of bpp bytes and reverses the bytes of each pixel.
+// dst and src must have the same length.
+func copyReversed(dst, src []byte, bpp int) {
+	if bpp == 2 && len(src) > 0 {
+		dstAddr := uintptr(unsafe.Pointer(&dst[0]))
+		srcAddr := uintptr(unsafe.Pointer(&src[0]))
+		if (dstAddr|srcAddr)%2 == 0 {
+			out := unsafe.Slice((*uint16)(unsafe.Pointer(&dst[0])), len(src)/2)
+			for i, v := range unsafe.Slice((*uint16)(unsafe.Pointer(&src[0])), len(src)/2) {
+				out[i] = v<<8 | v>>8
+			}
+			return
+		}
+	}
+	for i := 0; i < len(src); i += bpp {
+		for j := range bpp {
+			dst[i+j] = src[i+bpp-1-j]
+		}
+	}
+}
+
+func writeColorAt[T Color](dst []byte, off int, c T, reversed bool) {
 	switch v := any(c).(type) {
 	case pixel.RGB565BE:
+		// The low byte of an RGB565BE value is the high byte of the color.
+		if reversed {
+			v = v<<8 | v>>8
+		}
 		dst[off] = byte(v)
 		dst[off+1] = byte(v >> 8)
 	case pixel.RGB888:
+		if reversed {
+			v.R, v.B = v.B, v.R
+		}
 		dst[off] = v.R
 		dst[off+1] = v.G
 		dst[off+2] = v.B
